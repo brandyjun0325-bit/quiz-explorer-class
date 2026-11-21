@@ -417,6 +417,16 @@ textarea.text-in{resize:vertical}
 .login-card a{color:var(--teal-d)}
 .home-foot{text-align:center;margin:4px 0 0;font-size:13px}.home-foot a{color:rgba(255,255,255,.92);background:rgba(20,40,50,.45);padding:3px 10px;border-radius:99px;text-decoration:none}
 
+/* 사용자 맵 편집기 */
+.mm-body{display:grid;gap:6px}
+.mm-canvas{width:100%;max-width:640px;height:auto;aspect-ratio:40/26;display:block;border-radius:12px;border:2px solid #e6dcc6;background:#dfe9d4;touch-action:none;cursor:crosshair;margin:4px 0 6px}
+.mm-tools{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.mm-tool{border:2px solid #e6dcc6;background:#fff;border-radius:999px;padding:6px 12px;font-size:14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-family:inherit;color:#26323a}
+.mm-tool.on{border-color:#1d8a87;background:#f2fbf9;box-shadow:0 0 0 3px rgba(29,138,135,.22)}
+.mm-sw{width:14px;height:14px;border-radius:4px;display:inline-block;border:1px solid rgba(0,0,0,.15);flex:none}
+.mm-status{font-size:14px;color:#6b7780;margin:2px 0}
+.mm-preview{width:100%;height:auto;border-radius:12px;border:2px solid #e6dcc6;display:block}
+
 </style>
 </head>
 <body>
@@ -794,6 +804,61 @@ MAPS.space={id:'space',arena:{x:600,y:800,axis:'h'},name:'반짝 우주 기지',
     const k=(Math.sin(t*2)+1)/2;c.globalAlpha=0.35*k;circ(c,1760,612,46,'#ffb000');c.globalAlpha=1;}};
 
 /* =========================================================
+   사용자 맵 : 선생님·학생이 격자 타일로 만든 맵
+   타일 글자: g 풀밭 · p 길 · f 꽃밭 · w 물 · t 나무 · b 건물 벽 (w·t·b 는 못 지나감)
+   데이터: { v:1, cols:40, rows:26, tiles:'…1040자', start:[c,r], teacher:[c,r], arena:[c,r] }
+   ========================================================= */
+const TILE=60, TILE_COLS=40, TILE_ROWS=26;
+const TILE_LABEL={g:'풀밭',p:'길',f:'꽃밭',w:'물',t:'나무',b:'건물 벽'};
+const TILE_WALK={g:1,p:1,f:1,w:0,t:0,b:0};
+function isCustomMapId(id){return typeof id==='string'&&id.indexOf('u:')===0;}
+function tileAt(tiles,c,r){return tiles.charAt(r*TILE_COLS+c);}
+function tileWalk(tiles,c,r){return c>=0&&r>=0&&c<TILE_COLS&&r<TILE_ROWS&&!!TILE_WALK[tileAt(tiles,c,r)];}
+function tileSeed(tiles){let s=7;for(let i=0;i<tiles.length;i++)s=(s*31+tiles.charCodeAt(i))|0;return s>>>0;}
+function makeTileMap(id,title,data){
+  const T=data.tiles,W=TILE_COLS*TILE,H=TILE_ROWS*TILE;
+  const center=p=>({x:p[0]*TILE+TILE/2,y:p[1]*TILE+TILE/2});
+  // 걸을 수 있는 긴 줄(4칸 이상)을 깃발 줄로 씀
+  const segs=[];
+  for(let r=0;r<TILE_ROWS;r++){let run=-1;for(let c=0;c<=TILE_COLS;c++){const ok=c<TILE_COLS&&tileWalk(T,c,r);if(ok&&run<0)run=c;if(!ok&&run>=0){if(c-run>=4)segs.push([run*TILE+TILE/2,r*TILE+TILE/2,(c-1)*TILE+TILE/2,r*TILE+TILE/2]);run=-1;}}}
+  for(let c=0;c<TILE_COLS;c++){let run=-1;for(let r=0;r<=TILE_ROWS;r++){const ok=r<TILE_ROWS&&tileWalk(T,c,r);if(ok&&run<0)run=r;if(!ok&&run>=0){if(r-run>=4)segs.push([c*TILE+TILE/2,run*TILE+TILE/2,c*TILE+TILE/2,(r-1)*TILE+TILE/2]);run=-1;}}}
+  const ar=center(data.arena);
+  return{id,name:title,desc:'우리 반이 만든 맵',W,H,outside:'#9dcd7c',
+    start:center(data.start),teacher:center(data.teacher),arena:{x:ar.x,y:ar.y,axis:'h'},segs,npcs:[],
+    paint(c,M){
+      const P=painter(c,M,tileSeed(T)),rng=P.rng;
+      const KINDS=['green','autumn','yellow'];
+      for(let row=0;row<TILE_ROWS;row++){
+        let run=-1;// 막힌 칸을 가로로 묶어 충돌 사각형 수를 줄임
+        for(let col=0;col<=TILE_COLS;col++){
+          const k=col<TILE_COLS?tileAt(T,col,row):'g';const blocked=col<TILE_COLS&&!TILE_WALK[k];
+          if(blocked&&run<0)run=col;
+          if(!blocked&&run>=0){M.rect(run*TILE,row*TILE,(col-run)*TILE,TILE);run=-1;}
+        }
+        for(let col=0;col<TILE_COLS;col++){
+          const k=tileAt(T,col,row),x=col*TILE,y=row*TILE,hs=((col*73856093)^(row*19349663))>>>0;
+          if(k==='w'){const g=c.createLinearGradient(x,y,x+TILE,y+TILE);g.addColorStop(0,'#7fd3ee');g.addColorStop(1,'#2e8fc4');c.fillStyle=g;c.fillRect(x,y,TILE,TILE);c.strokeStyle='rgba(255,255,255,0.35)';c.lineWidth=2;c.beginPath();c.arc(x+20+(hs%20),y+24+(hs%12),5,0,TAU);c.stroke();continue;}
+          if(k==='p'){c.fillStyle='#efcca6';c.fillRect(x,y,TILE,TILE);c.fillStyle='#dcb089';for(let i=0;i<3;i++)c.fillRect(x+6+((hs>>>i)%44),y+8+((hs>>>(i+3))%42),6,6);continue;}
+          // 풀밭 바탕 (풀밭·꽃밭·나무·건물 벽 아래)
+          c.fillStyle='#9dcd7c';c.fillRect(x,y,TILE,TILE);c.fillStyle='#8cc06c';c.fillRect(x+((hs>>>2)%40),y+((hs>>>5)%44),10,5);
+          if(k==='f'){P.add(y+TILE/2,()=>drawFlowers(c,x+TILE/2,y+TILE/2,['#ff8fb1','#ffd23f','#ffffff','#c6a6ff'],rng));}
+          else if(k==='t'){P.add(y+TILE,()=>drawTree(c,x+TILE/2,y+TILE-6,0.95,KINDS[hs%3]));}
+          else if(k==='b'){P.add(y+TILE,()=>{shadow(c,x+TILE/2+4,y+TILE-4,TILE/2,9,0.18);fillRR(c,x+5,y+12,TILE-10,TILE-16,6,'#f5e6c8');fillRR(c,x+2,y+4,TILE-4,16,6,'#5b84b1');fillRR(c,x+TILE/2-6,y+TILE-22,12,16,3,'#8b5a36');c.fillStyle='#ffffff';c.fillRect(x+12,y+28,8,8);c.fillRect(x+TILE-20,y+28,8,8);});}
+        }
+      }
+      P.flush();}};
+}
+/* 사용자 맵 등록 : 같은 내용이면 다시 만들지 않고, 바뀌었으면 썸네일 캐시를 지움 */
+function registerCustomMap(id,title,data){
+  if(!isCustomMapId(id)||!data||typeof data.tiles!=='string')return null;
+  const key=String(title)+'|'+JSON.stringify(data);
+  const old=MAPS[id];if(old&&old._key===key)return old;
+  const m=makeTileMap(id,String(title||'우리 반 맵'),data);m._key=key;MAPS[id]=m;
+  if(typeof THUMBS!=='undefined')delete THUMBS[id];
+  return m;}
+function mapOf(id){return MAPS[id]||MAPS.village;}
+
+/* =========================================================
    캐릭터 · 도우미 로봇 · 깃발 · 발판 그리기
    ========================================================= */
 const AVATARS=[
@@ -1006,7 +1071,7 @@ function normalizeQ(q){if(!q||typeof q!=='object')return null;const type=['ox','
   return o;}
 function normalizeSet(s){if(!s||typeof s!=='object')return null;const d=defaultSettings(),src=s.settings||{};const st={...d,...src};st.counts={ox:0,mc:0,short:0,...(src.counts||d.counts)};for(const t of['ox','mc','short'])st.counts[t]=clamp(parseInt(st.counts[t],10)||0,0,MAX_Q);
   st.timer=[0,10,15,20,30,45].includes(+st.timer)?+st.timer:15;st.pick=st.pick==='order'?'order':'random';for(const k of['shuffleQ','shuffleOpt','retry','showAnswer','readAloud'])st[k]=!!st[k];
-  return{id:String(s.id||uid()).replace(/[^a-z0-9]/gi,'').slice(0,40)||uid(),title:String(s.title||'제목 없는 퀴즈').slice(0,60),intro:String(s.intro||'').slice(0,200),map:MAP_IDS.includes(s.map)?s.map:'village',
+  return{id:String(s.id||uid()).replace(/[^a-z0-9]/gi,'').slice(0,40)||uid(),title:String(s.title||'제목 없는 퀴즈').slice(0,60),intro:String(s.intro||'').slice(0,200),map:(MAP_IDS.includes(s.map)||isCustomMapId(s.map))?s.map:'village',
     questions:(Array.isArray(s.questions)?s.questions:[]).map(normalizeQ).filter(Boolean).slice(0,300),settings:st,createdAt:+s.createdAt||Date.now(),updatedAt:+s.updatedAt||Date.now(),shared:!!s.shared};}
 function isValidQ(q){if(!q||!String(q.q||'').trim())return false;if(q.type==='ox')return q.answer==='O'||q.answer==='X';if(q.type==='mc'){const filled=q.options.filter(o=>String(o).trim()).length;return filled>=2&&q.answer>=0&&q.answer<q.options.length&&String(q.options[q.answer]||'').trim()!=='';}return q.type==='short'&&q.answers.length>0;}
 function availOf(set,t){return set.questions.filter(q=>q.type===t&&q.on!==false&&isValidQ(q)).length;}
@@ -1078,7 +1143,7 @@ function askConfirm(msg,ok,danger){return new Promise(res=>{let done=false;const
 function chip(t){return h('span',{class:'chip t-'+t},TYPE_LABEL[t]);}
 
 const THUMBS={};
-function mapThumb(id){if(THUMBS[id])return THUMBS[id];const cv=document.createElement('canvas');cv.width=360;cv.height=240;const c=cv.getContext('2d');c.scale(0.15,0.15);MAPS[id].paint(c,makeM());try{THUMBS[id]=cv.toDataURL('image/jpeg',0.82);}catch(e){THUMBS[id]='';}return THUMBS[id];}
+function mapThumb(id){if(THUMBS[id])return THUMBS[id];const cv=document.createElement('canvas');cv.width=360;cv.height=240;const c=cv.getContext('2d');c.scale(0.15,0.15);mapOf(id).paint(c,makeM());try{THUMBS[id]=cv.toDataURL('image/jpeg',0.82);}catch(e){THUMBS[id]='';}return THUMBS[id];}
 function avatarCanvas(a,size,helmet){const cv=document.createElement('canvas');const d=Math.min(2,window.devicePixelRatio||1);cv.width=size*d;cv.height=size*d;cv.style.width=size+'px';cv.style.height=size+'px';const c=cv.getContext('2d');c.scale(d,d);c.translate(size/2,size*0.86);const s=size/78;c.scale(s,s);drawChibi(c,0,0,a,'down',0.3,false,1,helmet);return cv;}
 
 let tgId=0;
@@ -1118,7 +1183,7 @@ function openEditor(set){Ed.set=set;showScreen('editor');loadMap(set.map);const 
           h('button',{class:'btn sm t-ox-btn',type:'button',onclick:()=>newQ('ox')},icon('plus'),'OX'),h('button',{class:'btn sm t-mc-btn',type:'button',onclick:()=>newQ('mc')},icon('plus'),'객관식'),h('button',{class:'btn sm t-short-btn',type:'button',onclick:()=>newQ('short')},icon('plus'),'주관식'),
           h('button',{class:'btn sm ghost',type:'button',onclick:openBulk},icon('paste'),'한꺼번에 넣기')),h('div',{id:'ed-bank'}))))));
   renderMapPick();renderCounts();renderBank();}
-function renderMapPick(){const box=$('#ed-maps');box.innerHTML='';for(const id of MAP_IDS){const m=MAPS[id],on=Ed.set.map===id;box.append(h('button',{class:'map-opt'+(on?' on':''),type:'button','aria-pressed':on?'true':'false',onclick:()=>{Ed.set.map=id;touch();renderMapPick();loadMap(id);}},h('img',{src:mapThumb(id),alt:''}),h('b',null,m.name),h('span',null,m.desc)));}}
+function renderMapPick(){const box=$('#ed-maps');box.innerHTML='';const ids=MAP_IDS.concat((D.maps||[]).filter(x=>x.status==='approved').map(x=>x.key));if(Ed.set.map&&isCustomMapId(Ed.set.map)&&!ids.includes(Ed.set.map))ids.push(Ed.set.map);for(const id of ids){const m=mapOf(id),on=Ed.set.map===id;box.append(h('button',{class:'map-opt'+(on?' on':''),type:'button','aria-pressed':on?'true':'false',onclick:()=>{Ed.set.map=id;touch();renderMapPick();loadMap(id);}},h('img',{src:mapThumb(id),alt:''}),h('b',null,m.name),h('span',null,m.desc)));}}
 function renderCounts(){const box=$('#ed-counts');if(!box)return;box.innerHTML='';const set=Ed.set,st=set.settings,plan=plannedCounts(set);
   for(const t of['ox','mc','short']){const all=set.questions.filter(q=>q.type===t).length,avail=availOf(set,t),n=plan[t],stored=st.counts[t]||0;
     const minus=h('button',{class:'step-btn',type:'button','aria-label':TYPE_LABEL[t]+' 한 문제 줄이기',disabled:n<=0,onclick:()=>{st.counts[t]=Math.max(0,n-1);touch();renderCounts();}},'−');
@@ -1171,6 +1236,159 @@ function addBulk(out){const set=Ed.set,before={};for(const t of['ox','mc','short
 
 
 /* =========================================================
+   사용자 맵 만들기 : 격자 칠하기 편집기 (선생님·학생 공용) + 관리 화면
+   ========================================================= */
+const MM_TOOLS=[
+  {k:'p',label:'길'},{k:'g',label:'풀밭·지우개'},{k:'f',label:'꽃밭'},{k:'w',label:'물'},{k:'t',label:'나무'},{k:'b',label:'건물 벽'},
+  {k:'S',label:'시작 위치'},{k:'T',label:'선생님 자리'},{k:'A',label:'깃발 광장'}];
+const MM_FILL={g:'#9dcd7c',p:'#efcca6',f:'#b5dc8e',w:'#4fb3d9',t:'#3c7f2a',b:'#8b5a36'};
+const MM_MARK_KEY={S:'start',T:'teacher',A:'arena'};
+const MM_MARK_TEXT={S:'시작',T:'선생',A:'광장'};
+const MM_MARK_COLOR={S:'#1d8a87',T:'#ff7a59',A:'#f6c431'};
+const MM_ARENA_BOX={c1:8,c2:31,r1:4,r2:21};
+
+function mmBlank(){const rows=[];for(let r=0;r<TILE_ROWS;r++){let row='';for(let c=0;c<TILE_COLS;c++)row+=(r===12?'p':'g');rows.push(row);}
+  return{v:1,cols:TILE_COLS,rows:TILE_ROWS,tiles:rows.join(''),start:[4,12],teacher:[6,11],arena:[20,12]};}
+function mmWalk(g,c,r){return c>=0&&r>=0&&c<TILE_COLS&&r<TILE_ROWS&&!!TILE_WALK[g[r*TILE_COLS+c]];}
+
+/* 저장 전 검사: 걸을 수 있는 칸, 세 자리가 길로 이어지는지, 깃발 자리가 충분한지 */
+function mmCheck(data){
+  const g=data.tiles;let walk=0;for(const ch of g)if(TILE_WALK[ch])walk++;
+  if(walk<80)return '길이나 풀밭이 너무 적어요. 길을 조금 더 놓아 주세요.';
+  const seen=new Uint8Array(TILE_COLS*TILE_ROWS);const q=[data.start[1]*TILE_COLS+data.start[0]];seen[q[0]]=1;
+  for(let i=0;i<q.length;i++){const c=q[i]%TILE_COLS,r=(q[i]/TILE_COLS)|0;
+    for(const[dc,dr]of[[1,0],[-1,0],[0,1],[0,-1]]){const nc=c+dc,nr=r+dr;if(!mmWalk(g,nc,nr))continue;const id=nr*TILE_COLS+nc;if(!seen[id]){seen[id]=1;q.push(id);}}}
+  const reach=p=>seen[p[1]*TILE_COLS+p[0]]===1;
+  if(!reach(data.teacher)||!reach(data.arena))return '시작 위치, 선생님 자리, 깃발 광장이 길로 이어져야 해요. 막힌 곳에 길을 놓아 주세요.';
+  const cv=document.createElement('canvas');cv.width=TILE_COLS*TILE;cv.height=TILE_ROWS*TILE;
+  const map=makeTileMap('u:check','check',data);const M=makeM();map.paint(cv.getContext('2d'),M);
+  const n=computeCandidates(map,M).length;
+  if(n<12)return '깃발을 놓을 길이 부족해요. 길을 조금 더 넓혀 주세요. (지금 '+n+'곳)';
+  return null;}
+
+function mmPreviewModal(title,data){
+  const map=makeTileMap('u:preview',title||'미리보기',data);
+  const cv=document.createElement('canvas');cv.width=Math.round(map.W*0.5);cv.height=Math.round(map.H*0.5);cv.className='mm-preview';
+  const c=cv.getContext('2d');c.scale(0.5,0.5);map.paint(c,makeM());
+  const pm=openModal('미리보기 · '+(title||'맵'),cv,[h('button',{class:'btn primary',type:'button',onclick:()=>pm.close()},'닫기')],{wide:true});}
+
+/* 편집기 열기. opts: {role:'teacher'|'student', classId, map(기존 맵), onDone} */
+function openMapMaker(opts){
+  opts=opts||{};const editing=opts.map||null;const student=opts.role==='student';
+  const data=editing?JSON.parse(JSON.stringify(editing.data)):mmBlank();
+  const grid=data.tiles.split('');let tool='p',down=false,dirty=false;
+  const titleIn=h('input',{class:'text-in',maxlength:30,value:editing?editing.title:'',placeholder:'맵 이름 (예: 우리 반 운동장)','aria-label':'맵 이름',oninput:()=>{dirty=true;}});
+  const cv=document.createElement('canvas');cv.width=TILE_COLS*16;cv.height=TILE_ROWS*16;cv.className='mm-canvas';cv.setAttribute('role','img');cv.setAttribute('aria-label','맵 칸 칠하기 화면');
+  const ctx=cv.getContext('2d');
+  const walkInfo=h('p',{class:'mm-status'});
+  const hint=h('p',{class:'muted small'});
+  const toolBox=h('div',{class:'mm-tools',role:'group','aria-label':'칠할 도구'});
+  function markerAt(c,r){for(const k of['S','T','A']){const p=data[MM_MARK_KEY[k]];if(p[0]===c&&p[1]===r)return k;}return null;}
+  function draw(){const cw=cv.width/TILE_COLS,ch=cv.height/TILE_ROWS;ctx.clearRect(0,0,cv.width,cv.height);
+    for(let r=0;r<TILE_ROWS;r++)for(let c=0;c<TILE_COLS;c++){ctx.fillStyle=MM_FILL[grid[r*TILE_COLS+c]];ctx.fillRect(c*cw,r*ch,cw+0.5,ch+0.5);}
+    ctx.strokeStyle='rgba(0,0,0,0.07)';ctx.lineWidth=1;for(let c=0;c<=TILE_COLS;c++){ctx.beginPath();ctx.moveTo(c*cw,0);ctx.lineTo(c*cw,cv.height);ctx.stroke();}for(let r=0;r<=TILE_ROWS;r++){ctx.beginPath();ctx.moveTo(0,r*ch);ctx.lineTo(cv.width,r*ch);ctx.stroke();}
+    for(const k of['A','S','T']){const[c,r]=data[MM_MARK_KEY[k]];const x=(c+0.5)*cw,y=(r+0.5)*ch;
+      ctx.fillStyle=MM_MARK_COLOR[k];ctx.beginPath();ctx.arc(x,y,Math.min(cw,ch)*0.42,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#ffffff';ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle='#26323a';ctx.font='bold 9px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(MM_MARK_TEXT[k],x,y);}
+    let walk=0;for(const ch2 of grid)if(TILE_WALK[ch2])walk++;walkInfo.textContent='걸을 수 있는 칸 '+walk+'칸 · 깃발 광장은 가운데 쪽에 놓아 주세요';}
+  function paintTools(){toolBox.innerHTML='';for(const t of MM_TOOLS){const on=tool===t.k;const sw=MM_FILL[t.k]?h('i',{class:'mm-sw',style:'background:'+MM_FILL[t.k]}):h('i',{class:'mm-sw',style:'background:'+MM_MARK_COLOR[t.k]});
+    toolBox.append(h('button',{class:'mm-tool'+(on?' on':''),type:'button','aria-pressed':on?'true':'false',onclick:()=>{tool=t.k;paintTools();hintNow();}},sw,h('span',null,t.label)));}}
+  function hintNow(){hint.textContent=MM_MARK_KEY[tool]?'표시는 칸을 한 번 눌러 놓아요. 길·풀밭 위에만 놓을 수 있어요.':'칸을 누르거나 드래그해서 칠해요.';}
+  function place(k,c,r){
+    const g=grid[r*TILE_COLS+c];
+    if(!TILE_WALK[g]){toast('길·풀밭·꽃밭 위에만 놓을 수 있어요.',3);return;}
+    if(k==='A'&&(c<MM_ARENA_BOX.c1||c>MM_ARENA_BOX.c2||r<MM_ARENA_BOX.r1||r>MM_ARENA_BOX.r2)){toast('깃발 광장은 가장자리에서 조금 떨어진 곳에 놓아 주세요.',4);return;}
+    data[MM_MARK_KEY[k]]=[c,r];dirty=true;draw();}
+  function paintCell(c,r){
+    const idx=r*TILE_COLS+c;if(grid[idx]===tool)return;
+    if(!TILE_WALK[tool]&&markerAt(c,r)){toast('그 자리에 표시가 있어요. 표시를 먼저 다른 곳으로 옮겨 주세요.',3.5);return;}
+    grid[idx]=tool;dirty=true;draw();}
+  function cellOf(e){const b=cv.getBoundingClientRect();const c=Math.floor((e.clientX-b.left)/b.width*TILE_COLS),r=Math.floor((e.clientY-b.top)/b.height*TILE_ROWS);return(c<0||r<0||c>=TILE_COLS||r>=TILE_ROWS)?null:[c,r];}
+  cv.addEventListener('pointerdown',e=>{const p=cellOf(e);if(!p)return;down=true;try{cv.setPointerCapture(e.pointerId);}catch(err){}
+    if(MM_MARK_KEY[tool])place(tool,p[0],p[1]);else paintCell(p[0],p[1]);});
+  cv.addEventListener('pointermove',e=>{if(!down||MM_MARK_KEY[tool])return;const p=cellOf(e);if(p)paintCell(p[0],p[1]);});
+  const up=()=>{down=false;};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  paintTools();hintNow();draw();
+
+  const saveBtn=h('button',{class:'btn gold',type:'button'},student?'선생님께 보내기':'저장하기');
+  const m=openModal(editing?'맵 고치기':'새 맵 만들기',
+    h('div',{class:'mm-body'},
+      student?h('p',{class:'muted small'},'학생이 만든 맵은 선생님이 확인하고 승인해야 게임에 쓸 수 있어요.'):null,
+      h('label',{class:'field-label'},'맵 이름'),titleIn,
+      h('label',{class:'field-label'},'칠하기'),toolBox,hint,cv,walkInfo),
+    [h('button',{class:'btn ghost',type:'button',onclick:async()=>{if(dirty&&!await askConfirm('저장하지 않고 닫을까요?','닫기',true))return;m.close();}},'취소'),
+     h('button',{class:'btn ghost',type:'button',onclick:()=>{const t=titleIn.value.trim();mmPreviewModal(t,mmCurrent());}},'미리보기'),
+     h('button',{class:'btn ghost',type:'button',onclick:async()=>{if(!await askConfirm('칠한 내용을 모두 지우고 처음부터 다시 할까요?','지우기',true))return;grid.splice(0,grid.length,...mmBlank().tiles.split(''));Object.assign(data,{start:[4,12],teacher:[6,11],arena:[20,12]});dirty=true;draw();}},'전체 지우기'),
+     saveBtn],{wide:true});
+  function mmCurrent(){return Object.assign({},data,{tiles:grid.join('')});}
+  saveBtn.onclick=async()=>{
+    const title=titleIn.value.trim();
+    if(!title){toast('맵 이름을 써 주세요.',3);titleIn.focus();return;}
+    const out=mmCurrent();const err=mmCheck(out);
+    if(err){toast(err,5);return;}
+    saveBtn.disabled=true;
+    try{
+      const r=student
+        ?await scall('s_map_save',{p_id:editing?editing.id:null,p_title:title,p_data:out})
+        :await tcall('t_map_save',{p_class:opts.classId||D.classId,p_id:editing?editing.id:null,p_title:title,p_data:out});
+      registerCustomMap('u:'+r.id,title,out);dirty=false;
+      toast(student?'맵을 보냈어요. 선생님이 승인하면 게임에서 쓸 수 있어요.':'맵을 저장했어요. 퀴즈와 게임에서 고를 수 있어요.',4.5);
+      m.close();if(opts.onDone)opts.onDone(r);
+    }catch(e){if(e.code!=='AUTH')toast(errText(e),4.5);}
+    finally{saveBtn.disabled=false;}
+  };
+}
+
+/* 선생님 : 이 반의 맵을 불러와 등록 (퀴즈·게임 화면이 같이 쓴다) */
+async function refreshClassMaps(){
+  if(!D.classId){D.maps=[];return D.maps;}
+  const list=await tcall('t_maps',{p_class:D.classId});
+  for(const m of list)m.key='u:'+m.id;
+  D.maps=list;for(const m of list)registerCustomMap(m.key,m.title,m.data);
+  return list;}
+
+/* 선생님 : 맵 탭 */
+async function renderMapsTab(body){
+  if(!D.classes.length){body.append(h('div',{class:'empty'},h('b',null,'먼저 반을 만들어 주세요.'),h('div',null,h('button',{class:'btn primary',type:'button',onclick:()=>openDash('class')},'반 만들러 가기'))));return;}
+  const list=h('div',{class:'lib-grid',id:'map-grid'});
+  body.append(h('section',{class:'card lib-top'},
+    h('div',null,h('h3',{class:'card-title'},'우리 반 맵'),h('p',{class:'muted'},'선생님이 만든 맵은 바로 쓸 수 있어요. 학생이 만든 맵은 확인하고 승인해야 게임에 쓸 수 있어요.')),
+    h('div',{class:'lib-new'},classSelect(()=>openDash('maps')),h('button',{class:'btn primary',type:'button',onclick:()=>openMapMaker({role:'teacher',classId:D.classId,onDone:()=>openDash('maps')})},icon('plus'),'새 맵 만들기'))),list);
+  let maps=[];try{maps=await refreshClassMaps();}catch(e){if(e.code!=='AUTH')list.append(h('p',{class:'muted'},errText(e)));return;}
+  if(!maps.length){list.append(h('div',{class:'empty'},h('b',null,'아직 만든 맵이 없어요.'),h('p',{class:'muted'},'새 맵을 만들거나, 학생이 맵을 보내면 여기에 나타나요.')));return;}
+  const ordered=maps.slice().sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1));
+  for(const m of ordered){
+    const pending=m.status==='pending';
+    const acts=pending
+      ?[h('button',{class:'btn gold sm',type:'button',onclick:async()=>{try{await tcall('t_map_review',{p_id:m.id,p_approve:true});toast('승인했어요. 이제 게임에서 쓸 수 있어요.',3.5);openDash('maps');}catch(e){if(e.code!=='AUTH')toast(errText(e));}}},icon('check'),'승인'),
+        h('button',{class:'btn sm',type:'button',onclick:()=>openMapMaker({role:'teacher',classId:D.classId,map:{id:m.id,title:m.title,data:m.data},onDone:()=>openDash('maps')})},icon('edit'),'고쳐서 승인'),
+        h('button',{class:'icon-btn danger',type:'button',title:'거절하고 지우기','aria-label':m.title+' 거절하고 지우기',onclick:async()=>{if(!await askConfirm('「'+m.title+'」 맵을 거절하고 지울까요?','지우기',true))return;try{await tcall('t_map_review',{p_id:m.id,p_approve:false});openDash('maps');}catch(e){if(e.code!=='AUTH')toast(errText(e));}}},icon('trash'))]
+      :[h('button',{class:'btn sm',type:'button',onclick:()=>mmPreviewModal(m.title,m.data)},icon('map'),'미리보기'),
+        h('button',{class:'btn primary sm',type:'button',onclick:()=>openMapMaker({role:'teacher',classId:D.classId,map:{id:m.id,title:m.title,data:m.data},onDone:()=>openDash('maps')})},icon('edit'),'편집'),
+        h('button',{class:'icon-btn danger',type:'button',title:'지우기','aria-label':m.title+' 지우기',onclick:async()=>{if(!await askConfirm('「'+m.title+'」 맵을 지울까요? 이미 연 게임은 그대로 진행돼요.','지우기',true))return;try{await tcall('t_map_delete',{p_id:m.id});openDash('maps');}catch(e){if(e.code!=='AUTH')toast(errText(e));}}},icon('trash'))];
+    list.append(h('article',{class:'lib-card'},h('img',{src:mapThumb(m.key),alt:m.title+' 맵 미리보기'}),
+      h('div',{class:'lib-body'},h('h3',null,m.title),h('div',{class:'muted small'},(pending?'승인 대기 · ':'사용 가능 · ')+'만든 사람 '+m.author),h('div',{class:'lib-acts'},acts))));}
+}
+
+/* 학생 : 대기실의 '우리 반 맵 · 내가 만든 맵' 카드 */
+async function renderMyMaps(box){
+  if(!box)return;
+  let list=[];
+  try{list=await scall('s_maps');}catch(e){if(e.code!=='AUTH'){box.innerHTML='';box.append(h('p',{class:'muted'},errText(e)));}return;}
+  for(const m of list){m.key='u:'+m.id;registerCustomMap(m.key,m.title,m.data);}
+  box.innerHTML='';
+  const mine=list.filter(m=>m.mine),others=list.filter(m=>!m.mine);
+  box.append(h('p',{class:'muted small'},'내가 만든 맵은 선생님이 승인하면 게임에서 쓸 수 있어요.'),
+    h('button',{class:'btn primary',type:'button',onclick:()=>openMapMaker({role:'student',onDone:()=>renderMyMaps(box)})},icon('plus'),'새 맵 만들기'));
+  if(!mine.length)box.append(h('p',{class:'muted'},'아직 내가 만든 맵이 없어요.'));
+  else box.append(h('div',{class:'lib-grid'},mine.map(m=>h('article',{class:'lib-card'},h('img',{src:mapThumb(m.key),alt:m.title+' 맵 미리보기'}),
+    h('div',{class:'lib-body'},h('h3',null,m.title),h('div',{class:'muted small'},m.status==='approved'?'사용 가능':'선생님 승인 대기 중'),
+      h('div',{class:'lib-acts'},h('button',{class:'btn sm',type:'button',onclick:()=>openMapMaker({role:'student',map:m,onDone:()=>renderMyMaps(box)})},icon('edit'),'고치기'),
+        h('button',{class:'icon-btn danger',type:'button',title:'지우기','aria-label':m.title+' 지우기',onclick:async()=>{if(!await askConfirm('「'+m.title+'」 맵을 지울까요?','지우기',true))return;try{await scall('s_map_delete',{p_id:m.id});renderMyMaps(box);}catch(e){if(e.code!=='AUTH')toast(errText(e));}}},icon('trash'))))))));
+  if(others.length)box.append(h('p',{class:'muted small'},'선생님과 친구들이 만든 맵 '+others.length+'개를 게임에서 함께 쓸 수 있어요.'));
+}
+
+/* =========================================================
    퀴즈 탐험대 함께하기 : 서버 연결
    ========================================================= */
 const SUPA_URL='https://bogwfruowbugbqzsjiaw.supabase.co';
@@ -1188,6 +1406,7 @@ async function api(fn,args){let r;try{r=await fetch(API_URL+'/rest/v1/rpc/'+fn,{
   const t=await r.text();let d=null;try{d=t?JSON.parse(t):null;}catch(e){}
   if(!r.ok)throw new ApiErr((d&&d.message)||('HTTP'+r.status));
   if(d&&typeof d==='object'&&!Array.isArray(d)&&d.error)throw new ApiErr(d.error);return d;}
+Object.assign(ERRMSG,{BAD_MAP_DATA:'맵 내용이 올바르지 않아요. 칸을 다시 칠해 주세요.',TOO_MANY_MAPS:'맵을 더 만들 수 없어요. 안 쓰는 맵을 지운 뒤 다시 해 주세요.',NOMAP:'맵을 찾을 수 없어요. 이미 지워졌을 수 있어요.',BAD_MAP:'이 맵은 아직 쓸 수 없어요. 선생님 승인이 필요하거나 다른 반의 맵이에요.'});
 const errText=e=>ERRMSG[e&&e.code]||('문제가 생겼어요 ('+((e&&e.code)||e)+')');
 const Auth={t:LS.get('qc_t',null),s:LS.get('qc_s',null)};
 async function tcall(fn,args){try{return await api(fn,Object.assign({p_token:Auth.t&&Auth.t.token},args||{}));}catch(e){if(e.code==='AUTH'){Auth.t=null;LS.set('qc_t',null);toast(ERRMSG.AUTH,3);openTLogin();}throw e;}}
@@ -1229,13 +1448,15 @@ function openLobby(){if(!Auth.s)return openSLogin();showScreen('lobby');loadMap(
     h('header',{class:'page-head'},h('div',{class:'me-chip'},avatarCanvas(lookOf(st.avatar),46,false),h('div',null,h('b',null,st.num+'번 '+st.name),h('span',{class:'muted small'},kl.name))),h('span',{class:'grow'}),
       h('button',{class:'btn ghost sm',type:'button',onclick:async()=>{if(await askConfirm('로그아웃할까요? 다시 들어올 때 반 코드·번호·비밀번호가 필요해요.','로그아웃')){try{await api('logout',{p_token:Auth.s.token});}catch(e){}Auth.s=null;LS.set('qc_s',null);showScreen('home');}}},'로그아웃')),
     h('section',{class:'card'},h('h3',{class:'card-title'},'지금 들어갈 수 있는 게임'),h('div',{class:'game-list',id:'lobby-games'},h('p',{class:'muted'},'게임을 찾고 있어요…'))),
+    h('section',{class:'card'},h('h3',{class:'card-title'},'맵 · 내가 만든 맵'),h('div',{id:'lobby-maps'})),
     h('section',{class:'card'},h('h3',{class:'card-title'},'내 캐릭터'),avs),
     h('section',{class:'card'},h('h3',{class:'card-title'},'내 기록'),h('div',{id:'lobby-hist'}))));
   const load=async()=>{try{renderLobby(await scall('s_games'));}catch(e){const b=$('#lobby-games');if(b&&e.code!=='AUTH'){b.innerHTML='';b.append(h('p',{class:'muted'},errText(e)));}}};
-  load();stopLobby();lobbyTimer=setInterval(load,4000);}
+  load();renderMyMaps($('#lobby-maps'));stopLobby();lobbyTimer=setInterval(load,4000);}
 function renderLobby(d){const box=$('#lobby-games');if(!box)return;box.innerHTML='';
   if(!d.open.length)box.append(h('div',{class:'empty'},h('b',null,'아직 열린 게임이 없어요.'),h('p',{class:'muted'},'선생님이 게임을 열면 여기에 바로 나타나요.')));
-  for(const g of d.open)box.append(h('button',{class:'quiz-card',type:'button',onclick:()=>joinGame(g.id)},h('img',{src:mapThumb(g.map),alt:''}),h('div',{class:'qc-body'},h('b',null,g.title),h('span',{class:'qc-map'},modeName(g.mode)+' · '+MAPS[g.map].name),h('span',{class:'qc-count'},(g.status==='lobby'?'선생님이 시작하기를 기다려요':'진행 중')+' · 지금 '+g.online+'명 접속')),h('span',{class:'btn gold sm'},'들어가기')));
+  for(const g of d.open)if(g.mapData)registerCustomMap(g.map,g.mapData.title,g.mapData.data);
+  for(const g of d.open)box.append(h('button',{class:'quiz-card',type:'button',onclick:()=>joinGame(g.id)},h('img',{src:mapThumb(g.map),alt:''}),h('div',{class:'qc-body'},h('b',null,g.title),h('span',{class:'qc-map'},modeName(g.mode)+' · '+mapOf(g.map).name),h('span',{class:'qc-count'},(g.status==='lobby'?'선생님이 시작하기를 기다려요':'진행 중')+' · 지금 '+g.online+'명 접속')),h('span',{class:'btn gold sm'},'들어가기')));
   const hb=$('#lobby-hist');if(!hb)return;hb.innerHTML='';
   if(!d.history.length){hb.append(h('p',{class:'muted'},'끝난 게임의 점수와 순위가 여기에 쌓여요.'));return;}
   hb.append(h('ol',{class:'hist-list'},d.history.map(x=>h('li',null,h('div',null,h('b',null,x.title),h('span',{class:'muted small'},' · '+fmtKST(Date.parse(x.created_at)))),h('div',{class:'hist-nums'},h('span',null,x.ok+' / '+x.total+' 맞힘'),h('span',null,x.score+'점'),h('span',{class:'rank-pill'+(x.rank<=3?' top':'')},x.rank+'등 / '+x.players+'명'))))));}
@@ -1267,6 +1488,7 @@ function renderRankBox(){const box=$('#rank-box');if(!box)return;const list=rank
 
 async function joinGame(id){let d;try{d=await scall('s_join',{p_game:id});}catch(e){if(e.code!=='AUTH')toast(errText(e));return;}
   const g=d.game,st=g.settings||{},stu=Auth.s.student;Object.assign(Net,{role:'student',gameId:id,game:g,mode:g.mode,status:d.state.status,liveIdx:-99,livePhase:null,submitted:null,fails:0});
+  if(g.mapData)registerCustomMap(g.map,g.mapData.title,g.mapData.data);
   loadMap(g.map);const m=G.map;G.live=g.mode==='live';G.arena=m.arena;G.set={intro:st.intro,title:g.title};
   G.round={st:{timer:+st.timer||0,retry:!!st.retry,showAnswer:st.showAnswer!==false,readAloud:!!st.readAloud},ok:0,score:0,done:0,total:g.total};
   if(G.live){const a=m.arena;G.liveView={x1:a.x-470,x2:a.x+470,y1:a.y-200,y2:a.y+200};G.liveBox={x1:a.x-440,x2:a.x+440,y1:a.y-150,y2:a.y+170};}
@@ -1403,6 +1625,7 @@ function showFinal(st){stopSync();const list=rankOf(st.players||[]);const teache
    ========================================================= */
 async function openRun(gameId){let d;try{d=await tcall('t_game_get',{p_game:gameId});}catch(e){if(e.code!=='AUTH')toast(errText(e));return;}
   const g=d.game;Object.assign(Net,{role:'teacher',gameId,game:g,mode:g.mode,status:d.state.status,klass:d.class,roster:d.roster,liveIdx:-99,livePhase:null,revealing:false,ctrlKey:'',secs:+(g.settings&&g.settings.liveSeconds)||20,auto:LS.get('qc_auto',true),fails:0});
+  if(g.mapData)registerCustomMap(g.map,g.mapData.title,g.mapData.data);
   loadMap(g.map);G.mode='spectate';G.player=null;G.others=new Map();G.cur=null;G.parts=[];G.live=g.mode==='live';G.arena=G.map.arena;G.camSnap=true;G.netStatus=d.state.status;G.round={total:g.questions.length,st:{}};
   if(!G.live){const slots=selectSlots(g.questions.length,mulberry32(g.seed));G.stations=g.questions.map((q,i)=>({no:i+1,idx:i,q,x:slots[i].x,y:slots[i].y,axis:slots[i].axis,status:null}));}else{G.stations=[];const a=G.arena;G.liveView={x1:a.x-470,x2:a.x+470,y1:a.y-200,y2:a.y+200};}
   showScreen('run');buildRunUI();applyState(d.state);startSync();}
@@ -1498,14 +1721,15 @@ function openTLogin(){showScreen('tlogin');loadMap('village');const root=$('#scr
   paint();root.append(h('div',{class:'wrap narrow center-v'},card));}
 const D={tab:'class',classes:[],quizzes:[],classId:LS.get('qc_cls',null)};
 async function openDash(tab,opts){if(!Auth.t)return openTLogin();opts=opts||{};if(tab)D.tab=tab;showScreen('dash');loadMap('village');const root=$('#scr-dash');root.innerHTML='';
-  const tabs=[['class','반 · 학생'],['quiz','퀴즈'],['game','게임 열기'],['records','기록']];
+  const tabs=[['class','반 · 학생'],['maps','맵'],['quiz','퀴즈'],['game','게임 열기'],['records','기록']];
   root.append(h('div',{class:'wrap'},h('header',{class:'page-head'},h('div',null,h('div',{class:'eyebrow'},'선생님 관리자'),h('h2',null,Auth.t.teacher.name+' 선생님'),h('div',{class:'muted small',id:'acct-mail'},Auth.t.teacher.email||'')),h('span',{class:'grow'}),
       h('span',{class:'acct-btns',id:'acct-btns'}),h('button',{class:'btn ghost sm',type:'button',onclick:async()=>{if(await askConfirm('로그아웃할까요?','로그아웃')){try{await api('logout',{p_token:Auth.t.token});}catch(e){}googleSignOut();Auth.t=null;LS.set('qc_t',null);showScreen('home');}}},'로그아웃')),
     h('nav',{class:'dash-tabs',role:'tablist'},tabs.map(([k,l])=>h('button',{class:'dash-tab'+(D.tab===k?' on':''),type:'button',role:'tab','aria-selected':D.tab===k?'true':'false',onclick:()=>openDash(k)},l))),h('div',{id:'dash-body'},h('p',{class:'muted'},'불러오는 중…'))));
   try{const[c,q,me]=await Promise.all([tcall('t_classes'),tcall('t_quizzes'),tcall('t_me')]);D.classes=c;D.quizzes=q;if(me&&Auth.t){Auth.t.teacher=Object.assign({},Auth.t.teacher,me);LS.set('qc_t',Auth.t);}fillAcct();}catch(e){if(e.code!=='AUTH'){const b=$('#dash-body');if(b){b.innerHTML='';b.append(h('p',{class:'muted'},errText(e)));}}return;}
   if(!D.classes.find(c=>c.id===D.classId))D.classId=D.classes[0]?D.classes[0].id:null;
+  if(D.classId){try{await refreshClassMaps();}catch(e){if(e.code==='AUTH')return;}}
   if(SCREEN!=='dash')return;const body=$('#dash-body');body.innerHTML='';
-  if(D.tab==='class')renderClassTab(body);else if(D.tab==='quiz')renderQuizTab(body);else if(D.tab==='game')renderGameTab(body,opts);else renderRecordsTab(body);}
+  if(D.tab==='class')renderClassTab(body);else if(D.tab==='maps')renderMapsTab(body);else if(D.tab==='quiz')renderQuizTab(body);else if(D.tab==='game')renderGameTab(body,opts);else renderRecordsTab(body);}
 function setClass(id){D.classId=id;LS.set('qc_cls',id);}
 function classSelect(onChange){if(!D.classes.length)return null;return h('select',{class:'sel big-sel',id:'cls-sel','aria-label':'반 고르기',onchange:e=>{setClass(e.target.value);onChange();}},D.classes.map(c=>h('option',{value:c.id,selected:c.id===D.classId},c.name+' ('+c.students+'명)')));}
 function fillAcct(){const box=$('#acct-btns');if(!box||!Auth.t)return;const t=Auth.t.teacher;box.innerHTML='';const mail=$('#acct-mail');if(mail)mail.textContent=t.google?('구글 계정 '+(t.email||'연결됨')):('아이디 '+t.login);
@@ -1551,7 +1775,7 @@ function renderQuizTab(body){const grid=h('div',{class:'lib-grid'});
     h('div',{class:'lib-new'},h('button',{class:'btn primary',type:'button',onclick:()=>create(normalizeSet({title:'새 퀴즈',map:'village',questions:[],settings:{...defaultSettings(),counts:{ox:0,mc:0,short:0}}}))},icon('plus'),'새 퀴즈 만들기'),
       h('div',{class:'tpl-row'},TEMPLATES.map(t=>h('button',{class:'btn sm',type:'button',onclick:()=>create(templateSet(t))},icon('plus'),'예시: '+t.title)),h('button',{class:'btn sm',type:'button',onclick:()=>openImport(create)},icon('import'),'코드로 가져오기')))),grid);
   if(!D.quizzes.length)grid.append(h('div',{class:'empty'},h('b',null,'아직 만든 퀴즈가 없어요.'),h('p',{class:'muted'},'새 퀴즈를 만들거나 예시 퀴즈를 불러와 고쳐 써 보세요.')));
-  for(const q of D.quizzes){const s=normalizeSet(q.data);grid.append(h('article',{class:'lib-card'},h('img',{src:mapThumb(s.map),alt:MAPS[s.map].name+' 맵'}),h('div',{class:'lib-body'},h('h3',null,s.title),h('div',{class:'muted small'},MAPS[s.map].name+' · 문제 은행 '+s.questions.length+'개 · '+fmtKST(Date.parse(q.updated_at))),h('div',{class:'lib-count'},countsLine(s)),
+  for(const q of D.quizzes){const s=normalizeSet(q.data);grid.append(h('article',{class:'lib-card'},h('img',{src:mapThumb(s.map),alt:mapOf(s.map).name+' 맵'}),h('div',{class:'lib-body'},h('h3',null,s.title),h('div',{class:'muted small'},mapOf(s.map).name+' · 문제 은행 '+s.questions.length+'개 · '+fmtKST(Date.parse(q.updated_at))),h('div',{class:'lib-count'},countsLine(s)),
     h('div',{class:'lib-acts'},h('button',{class:'btn primary sm',type:'button',onclick:()=>openQuizEditor(q.id)},icon('edit'),'편집'),h('button',{class:'btn sm',type:'button',onclick:()=>openDash('game',{quizId:q.id})},icon('play'),'게임 열기'),
       h('button',{class:'icon-btn',type:'button',title:'복제','aria-label':s.title+' 복제',onclick:()=>{const c=JSON.parse(JSON.stringify(s));c.title=s.title+' (복사본)';create(c);}},icon('copy')),
       h('button',{class:'icon-btn danger',type:'button',title:'삭제','aria-label':s.title+' 삭제',onclick:async()=>{if(!await askConfirm('「'+s.title+'」 퀴즈를 지울까요? 이미 연 게임과 기록은 남아 있어요.','지우기',true))return;try{await tcall('t_quiz_delete',{p_id:q.id});D.quizzes=D.quizzes.filter(x=>x.id!==q.id);openDash('quiz');}catch(e){if(e.code!=='AUTH')toast(errText(e));}}},icon('trash'))))));}}
@@ -1571,7 +1795,7 @@ async function renderGameTab(body,opts){if(!D.classes.length){body.append(h('div
   const selQuiz=()=>normalizeSet(D.quizzes.find(q=>q.id===quizSel.value).data);
   const titleIn=h('input',{id:'g-title',class:'text-in',maxlength:60,value:selQuiz().title});
   const secs=h('select',{class:'sel',id:'g-secs','aria-label':'문제당 시간'},[10,15,20,30,45,60].map(s=>h('option',{value:String(s),selected:s===20},s+'초')));
-  const infoBox=h('p',{class:'muted small'});const info=()=>{const s=selQuiz();infoBox.textContent=MAPS[s.map].name+' 맵 · '+countsLine(s);};info();
+  const infoBox=h('p',{class:'muted small'});const info=()=>{const s=selQuiz();infoBox.textContent=mapOf(s.map).name+' 맵 · '+countsLine(s);};info();
   const modeBox=h('div',{class:'mode-pick'});const paintMode=()=>{modeBox.innerHTML='';for(const[k,t,d]of[['explore','자유 탐험 함께하기','한 맵에 반 전체가 들어와 서로 보면서 각자 깃발 문제를 풀어요. 실시간 순위가 나와요.'],['live','선생님 진행 퀴즈','선생님이 한 문제씩 띄우면 모두 광장의 O·X·번호 발판으로 달려가요. 젭퀴즈처럼 진행해요.']])modeBox.append(h('button',{class:'mode-opt'+(mode===k?' on':''),type:'button','aria-pressed':mode===k?'true':'false',onclick:()=>{mode=k;LS.set('qc_mode',k);paintMode();}},h('b',null,t),h('span',null,d)));secRow.hidden=mode!=='live';};
   const secRow=h('div',{class:'inline-form'},h('label',{for:'g-secs'},'문제당 시간'),secs);
   const listBox=h('div',{id:'game-list'});
@@ -1584,7 +1808,7 @@ async function renderGameTab(body,opts){if(!D.classes.length){body.append(h('div
     h('section',{class:'card'},h('h3',{class:'card-title'},'이 반의 게임'),listBox)));paintMode();
   async function loadList(){listBox.innerHTML='';let games=[];try{games=await tcall('t_games',{p_class:D.classId});}catch(e){if(e.code!=='AUTH')listBox.append(h('p',{class:'muted'},errText(e)));return;}
     if(!games.length){listBox.append(h('p',{class:'muted'},'아직 연 게임이 없어요.'));return;}
-    listBox.append(h('ol',{class:'game-rows'},games.map(g=>h('li',null,h('div',{class:'gr-main'},h('b',null,g.title),h('span',{class:'muted small'},modeName(g.mode)+' · '+MAPS[g.map].name+' · '+g.total+'문제 · '+fmtKST(Date.parse(g.created_at)))),h('span',{class:'status-pill',dataset:{s:g.status}},statusName(g.status)),h('span',{class:'muted small'},'참여 '+g.players+'명'),
+    listBox.append(h('ol',{class:'game-rows'},games.map(g=>h('li',null,h('div',{class:'gr-main'},h('b',null,g.title),h('span',{class:'muted small'},modeName(g.mode)+' · '+mapOf(g.map).name+' · '+g.total+'문제 · '+fmtKST(Date.parse(g.created_at)))),h('span',{class:'status-pill',dataset:{s:g.status}},statusName(g.status)),h('span',{class:'muted small'},'참여 '+g.players+'명'),
       h('div',{class:'row-acts'},h('button',{class:'btn sm '+(g.status==='ended'?'':'primary'),type:'button',onclick:()=>openRun(g.id)},g.status==='ended'?'결과':'진행 화면'),
         h('button',{class:'icon-btn danger',type:'button','aria-label':g.title+' 삭제',onclick:async()=>{if(!await askConfirm('「'+g.title+'」 게임을 지울까요? 이 게임의 학생 기록도 함께 지워져요.','지우기',true))return;try{await tcall('t_game_delete',{p_game:g.id});loadList();}catch(e){if(e.code!=='AUTH')toast(errText(e));}}},icon('trash')))))));}
   loadList();}
